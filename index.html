@@ -1,1 +1,228 @@
 
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VESC Dashboard</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#17191d;color:white;
+ font-family:-apple-system,BlinkMacSystemFont,Arial;
+ padding:15px;
+}
+.app{max-width:520px;margin:auto}
+header{display:flex;justify-content:space-between;padding:15px 5px;color:#aaa}
+.card{
+ background:#22252a;border:1px solid #393d44;
+ border-radius:20px;padding:18px;margin-bottom:12px;
+}
+.label{font-size:11px;color:#9299a3;letter-spacing:1.5px}
+.speedbox{text-align:center;padding:25px 0}
+.speed{font-size:100px;font-weight:300}
+.unit{color:#aaa;font-size:18px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.value{font-size:28px;margin-top:8px}
+.trip{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+button{
+ border:0;border-radius:14px;padding:16px;
+ background:#f07843;color:#17191d;
+ font-weight:bold;flex:1;
+}
+.buttons{display:flex;gap:8px;margin-top:15px}
+.secondary{background:#393d44;color:white}
+.note{text-align:center;color:#999;font-size:11px;margin:15px}
+</style>
+</head>
+<body>
+<div class="app">
+
+<header>
+<strong>VESC · DASHBOARD</strong>
+<span id="status">GPS arrêté</span>
+</header>
+
+<div class="card">
+ <div class="label">VITESSE GPS</div>
+ <div class="speedbox">
+  <span class="speed" id="speed">0</span>
+  <span class="unit">KM/H</span>
+ </div>
+ <div class="label" style="text-align:center" id="accuracy">PRÊT</div>
+</div>
+
+<div class="grid">
+ <div class="card">
+  <div class="label">DISTANCE</div>
+  <div class="value"><span id="distance">0.00</span> km</div>
+ </div>
+ <div class="card">
+  <div class="label">DURÉE</div>
+  <div class="value" id="duration">00:00</div>
+ </div>
+ <div class="card">
+  <div class="label">BATTERIE</div>
+  <div class="value">-- %</div>
+ </div>
+ <div class="card">
+  <div class="label">PUISSANCE</div>
+  <div class="value">-- W</div>
+ </div>
+ <div class="card">
+  <div class="label">COURANT</div>
+  <div class="value">-- A</div>
+ </div>
+ <div class="card">
+  <div class="label">TEMP. MOTEUR</div>
+  <div class="value">-- °C</div>
+ </div>
+</div>
+
+<div class="trip">
+ <div class="card">
+  <div class="label">MAX</div>
+  <div class="value" id="max">0</div>
+ </div>
+ <div class="card">
+  <div class="label">MOYENNE</div>
+  <div class="value" id="avg">0</div>
+ </div>
+ <div class="card">
+  <div class="label">GPS</div>
+  <div class="value" id="gps">--</div>
+ </div>
+</div>
+
+<div class="buttons">
+ <button onclick="startGPS()">DÉMARRER</button>
+ <button class="secondary" onclick="stopGPS()">ARRÊTER</button>
+ <button class="secondary" onclick="resetData()">RESET</button>
+</div>
+
+<div class="note">
+Vitesse mesurée par GPS. Les autres données nécessitent une connexion au contrôleur VESC.
+</div>
+
+</div>
+
+<script>
+let watch=null;
+let startTime=null;
+let timer=null;
+let lastPosition=null;
+let distance=0;
+let maxSpeed=0;
+let speedTotal=0;
+let speedCount=0;
+
+function startGPS(){
+ if(!navigator.geolocation){
+  alert("GPS non disponible");
+  return;
+ }
+ if(watch!==null)return;
+
+ startTime=Date.now();
+ timer=setInterval(updateTime,1000);
+
+ watch=navigator.geolocation.watchPosition(
+  position=>{
+   const c=position.coords;
+   let speed=c.speed!==null ? c.speed*3.6 : 0;
+
+   if(c.accuracy>35)return;
+
+   document.getElementById("speed").textContent=
+    Math.round(speed);
+
+   maxSpeed=Math.max(maxSpeed,speed);
+   document.getElementById("max").textContent=
+    Math.round(maxSpeed);
+
+   speedTotal+=speed;
+   speedCount++;
+
+   document.getElementById("avg").textContent=
+    Math.round(speedTotal/speedCount);
+
+   document.getElementById("gps").textContent="OK";
+   document.getElementById("accuracy").textContent=
+    "Précision ±"+Math.round(c.accuracy)+" m";
+
+   if(lastPosition){
+    const d=getDistance(
+     lastPosition.latitude,
+     lastPosition.longitude,
+     c.latitude,
+     c.longitude
+    );
+
+    if(d>3 && d<100 && c.accuracy<=25){
+     distance+=d;
+     document.getElementById("distance").textContent=
+      (distance/1000).toFixed(2);
+    }
+   }
+
+   lastPosition=c;
+  },
+  error=>alert("Erreur GPS : "+error.message),
+  {enableHighAccuracy:true,maximumAge:0,timeout:15000}
+ );
+
+ document.getElementById("status").textContent="GPS actif";
+}
+
+function getDistance(lat1,lon1,lat2,lon2){
+ const R=6371000;
+ const rad=x=>x*Math.PI/180;
+ const dLat=rad(lat2-lat1);
+ const dLon=rad(lon2-lon1);
+ const a=Math.sin(dLat/2)**2+
+ Math.cos(rad(lat1))*Math.cos(rad(lat2))*
+ Math.sin(dLon/2)**2;
+ return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+
+function updateTime(){
+ if(!startTime)return;
+ let seconds=Math.floor((Date.now()-startTime)/1000);
+ let min=Math.floor(seconds/60);
+ let sec=seconds%60;
+ document.getElementById("duration").textContent=
+  String(min).padStart(2,"0")+":"+
+  String(sec).padStart(2,"0");
+}
+
+function stopGPS(){
+ if(watch!==null){
+  navigator.geolocation.clearWatch(watch);
+  watch=null;
+ }
+ clearInterval(timer);
+ timer=null;
+ document.getElementById("status").textContent="GPS arrêté";
+}
+
+function resetData(){
+ stopGPS();
+ startTime=null;
+ lastPosition=null;
+ distance=0;
+ maxSpeed=0;
+ speedTotal=0;
+ speedCount=0;
+
+ ["speed","max","avg"].forEach(id=>{
+  document.getElementById(id).textContent="0";
+ });
+ document.getElementById("distance").textContent="0.00";
+ document.getElementById("duration").textContent="00:00";
+ document.getElementById("gps").textContent="--";
+ document.getElementById("accuracy").textContent="PRÊT";
+}
+</script>
+</body>
+</html>
